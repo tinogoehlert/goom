@@ -1,268 +1,202 @@
+// Command goom is a Doom engine written in Go.
 package main
 
 import (
+	"bufio"
 	"flag"
 	"fmt"
+	"log"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
-	"time"
 
-	"github.com/go-gl/mathgl/mgl32"
-
-	"github.com/tinogoehlert/goom/drivers"
-	"github.com/tinogoehlert/goom/drivers/opengl"
-	drvShared "github.com/tinogoehlert/goom/drivers/pkg"
-	"github.com/tinogoehlert/goom/goom"
-	"github.com/tinogoehlert/goom/graphics"
-	"github.com/tinogoehlert/goom/level"
-	"github.com/tinogoehlert/goom/run"
-	"github.com/tinogoehlert/goom/utils"
+	"github.com/tinogoehlert/goom/internal/doom"
+	"github.com/tinogoehlert/goom/internal/ext/kube"
+	"github.com/tinogoehlert/goom/internal/netgame"
 )
 
-var (
-	logger = utils.GoomConsole
+var iwadCandidates = []string{"DOOM2.WAD", "DOOM.WAD", "DOOM1.WAD"}
 
-	midiOptions = strings.Join([]string{
-		string(drivers.SdlMusic),
-		string(drivers.Noop),
-	}, "|")
-
-	// flags
-	iwadfile     = flag.String("iwad", "DOOM1", "IWAD file to load (without extension)")
-	pwadfile     = flag.String("pwad", "", "PWAD file to load (without extension)")
-	levelName    = flag.String("level", "E1M1", "Level to start e.g. E1M1")
-	fpsMax       = flag.Int("fpsmax", 0, "Limit FPS")
-	winDrv       = flag.String("windowdrv", "sdl", "Window and Input driver name")
-	freeLook     = flag.Bool("freelook", false, "Allow to look up and down")
-	windowHeight = 600
-	windowWidth  = 800
-	gameDefs     = "resources/defs.yaml"
-
-	verticalMouse = false
-)
-
-func main() {
-	flag.Parse()
-
-	mainDrivers := drivers.Drivers{
-		Window:  drivers.WindowDrivers[drivers.WindowDriver(strings.ToLower(*winDrv))],
-		Audio:   drivers.AudioDrivers[drivers.SdlAudio],
-		Music:   drivers.MusicDrivers[drivers.SdlMusic],
-		Input:   drivers.InputDrivers[drivers.InputDriver(strings.ToLower(*winDrv))],
-		GetTime: drivers.TimerFuncs[drivers.SdlTimer],
-	}
-
-	logger.Green("GOOM - DOOM clone written in Go")
-	logger.Green("Press Q to exit GOOM.")
-
-	logger.Green("MUSIC: %T", mainDrivers.Music)
-
-	e := newEngine(&mainDrivers)
-
-	inputFunc := func() {
-		input(e)
-	}
-
-	e.Window().RunGame(inputFunc, e.World().Update, e.render)
-}
-
-type engine struct {
-	*run.Runner
-	stats *renderStats
-}
-
-func newEngine(drivers *drivers.Drivers) *engine {
-	var err error
-	e := &engine{
-		&run.Runner{Drivers: drivers},
-		&renderStats{lastUpdate: time.Now()},
-	}
-
-	// init all subsystems
-	e.InitWAD(*iwadfile, *pwadfile, gameDefs)
-	e.InitAudio()
-	err = e.InitRenderer(windowWidth, windowHeight)
-	if err != nil {
-		logger.Red("failed to init renderer %s", err.Error())
-	}
-
-	// load mission
-	mission := e.GameData().Level(strings.ToUpper(*levelName))
-	e.Renderer().LoadLevel(mission, e.GameData())
-	e.World().LoadLevel(mission)
-	player := e.World().Me()
-
-	ssect, err := mission.FindPositionInBsp(level.GLNodesName, player.Position()[0], player.Position()[1])
-	if err != nil {
-		logger.Print("could not find GLnode for pos %v", player.Position())
-	} else {
-		sector := mission.SectorFromSSect(ssect)
-		player.SetSector(sector)
-	}
-
-	return e
-}
-
-func (e *engine) render(interpolTime float64) {
-	started := e.GetTime()
-	e.Renderer().RenderNewFrame()
-	e.Renderer().SetViewPort(e.Window().GetSize())
-
-	mission := e.World().GetLevel()
-
-	mission.WalkBsp(func(i int, n *level.Node, b level.BBox) {
-		e.Renderer().DrawSubSector(i)
-	})
-
-	player := e.World().Me()
-
-	e.Renderer().DrawThings(e.World().Things())
-	e.Renderer().DrawHUD(player, interpolTime)
-
-	ssect, err := mission.FindPositionInBsp(level.GLNodesName, player.Position()[0], player.Position()[1])
-	if err != nil {
-		logger.Print("could not find GLnode for pos %v", player.Position())
-	} else {
-		var sector = mission.SectorFromSSect(ssect)
-		player.SetSector(sector)
-		player.Lift(sector.FloorHeight())
-	}
-	e.Renderer().Camera().SetCamera(player.Position(), player.Direction(), player.Height())
-	e.Renderer().SetPlayerPosition(mgl32.Vec3{
-		-player.Position()[0],
-		player.Height(),
-		player.Position()[1],
-	})
-	e.stats.showStats(e.GameData(), e.Renderer())
-	e.stats.countedFrames++
-	ft := e.GetTime() - started
-	e.stats.accumulatedTime += time.Duration(ft * float64(time.Second))
-
-	if *fpsMax > 0 {
-		time.Sleep(time.Second / time.Duration(*fpsMax))
-	}
-}
-
-// DrawText draws a string on the screen
-func drawText(fonts graphics.FontBook, fontName graphics.FontName, text string, xpos, ypos, scaleFactor float32, gr *opengl.GLRenderer) {
-	font := fonts[fontName]
-	spacing := float32(font.GetSpacing()) * scaleFactor
-
-	// currently, we only know uppercase glyphs
-	text = strings.ToUpper(text)
-
-	for _, r := range text {
-		if r == ' ' {
-			xpos -= spacing
-			continue
+func findIWAD(explicit string) (string, error) {
+	if explicit != "" {
+		if _, err := os.Stat(explicit); err != nil {
+			return "", fmt.Errorf("IWAD %q not found", explicit)
 		}
-
-		glyph := font.GetGlyph(r)
-		if glyph == nil {
-			xpos -= spacing
-			continue
-		}
-
-		gr.DrawHUdElement(glyph.GetName(), xpos, ypos, scaleFactor)
-		xpos -= spacing + float32(glyph.Width())*scaleFactor
+		return explicit, nil
 	}
-}
-
-type renderStats struct {
-	countedFrames   int
-	accumulatedTime time.Duration
-	fps             int
-	meanFrameTime   float32
-	lastUpdate      time.Time
-}
-
-func (rs *renderStats) showStats(gd *goom.GameData, gr *opengl.GLRenderer) {
-	t1 := time.Now()
-	if t1.Sub(rs.lastUpdate) >= time.Second {
-		rs.fps = rs.countedFrames
-		rs.meanFrameTime = (float32(rs.accumulatedTime) / float32(rs.countedFrames)) / float32(time.Millisecond)
-		rs.countedFrames = 0
-		rs.accumulatedTime = time.Duration(0)
-		rs.lastUpdate = t1
-	}
-
-	fpsText := fmt.Sprintf("FPS: %d", rs.fps)
-	// TODO: position relatively to the window size
-	drawText(gd.Fonts, graphics.FnCompositeRed, fpsText, 800, 600, 0.6, gr)
-	ftimeText := fmt.Sprintf("frame time: %.6f ms", rs.meanFrameTime)
-	// TODO: position relatively to the window size
-	drawText(gd.Fonts, graphics.FnCompositeRed, ftimeText, 800, 580, 0.6, gr)
-}
-
-func input(e *engine) {
-	in := e.Input
-	player := e.World().Me()
-
-	if in.IsPressed(drvShared.KeyW) {
-		player.Forward(1)
-	}
-	if in.IsPressed(drvShared.KeyS) {
-		player.Forward(-1)
-	}
-
-	if in.IsPressed(drvShared.KeyA) {
-		player.Strafe(-1)
-	}
-	if in.IsPressed(drvShared.KeyD) {
-		player.Strafe(1)
-	}
-
-	if in.IsPressed(drvShared.KeyLeft) {
-		player.Turn(-1.5)
-	}
-	if in.IsPressed(drvShared.KeyRight) {
-		player.Turn(1.5)
-	}
-
-	if *freeLook {
-		if in.IsPressed(drvShared.KeyUp) {
-			player.Pitch(1.5)
-		}
-		if in.IsPressed(drvShared.KeyDown) {
-			player.Pitch(-1.5)
-		}
-	}
-
-	if in.IsPressed(drvShared.KeyLShift) || in.IsMousePressed(drvShared.MouseLeft) {
-		player.FireWeapon()
-	}
-
-	if in.IsPressed(drvShared.KeyQ) {
-		in.SetMouseCameraEnabled(false)
-		os.Exit(0)
-	}
-
-	if in.IsPressed(drvShared.KeyM) {
-		in.SetMouseCameraEnabled(true)
-	}
-
-	if in.IsPressed(drvShared.KeyK) {
-		in.SetMouseCameraEnabled(false)
-	}
-
-	if in.IsPressed(drvShared.KeyF7) {
-		verticalMouse = true
-	}
-
-	if *freeLook {
-		if in.IsPressed(drvShared.KeyF8) {
-			verticalMouse = false
-			player.ResetPitch()
-		}
-	}
-
-	if xDelta, yDelta := in.GetCursorDelta(); xDelta != 0 || yDelta != 0 {
-		player.Turn(float32(xDelta / 10))
-
-		if *freeLook {
-			if verticalMouse {
-				player.Pitch(float32(-yDelta / 10))
+	for _, dir := range []string{"data", "."} {
+		for _, name := range iwadCandidates {
+			for _, n := range []string{name, strings.ToLower(name)} {
+				p := filepath.Join(dir, n)
+				if _, err := os.Stat(p); err == nil {
+					return p, nil
+				}
 			}
 		}
 	}
+	return "", fmt.Errorf("no IWAD found; put DOOM1.WAD into the data folder or use -iwad")
+}
+
+// parseWarp accepts "E1M3", "1 3", "13" (Doom 1) or "MAP07", "7" (Doom 2).
+func parseWarp(s string) (episode, mapNum int, err error) {
+	s = strings.ToUpper(strings.TrimSpace(s))
+	if s == "" {
+		return 0, 0, nil
+	}
+	var e, m int
+	switch {
+	case strings.HasPrefix(s, "MAP"):
+		m, err = strconv.Atoi(s[3:])
+		return 1, m, err
+	case len(s) == 4 && s[0] == 'E' && s[2] == 'M':
+		return int(s[1] - '0'), int(s[3] - '0'), nil
+	case strings.Contains(s, " "):
+		_, err = fmt.Sscanf(s, "%d %d", &e, &m)
+		return e, m, err
+	}
+	m, err = strconv.Atoi(s)
+	return 0, m, err
+}
+
+func main() {
+	iwad := flag.String("iwad", "", "IWAD file (default: first of DOOM2.WAD, DOOM.WAD, DOOM1.WAD in ./data or .)")
+	files := flag.String("file", "", "comma separated list of PWAD files")
+	warp := flag.String("warp", "", "start a map directly, e.g. E1M3 or MAP07")
+	skill := flag.Int("skill", 3, "skill level 1-5")
+	scale := flag.Int("scale", 3, "render resolution multiplier (320x200 * scale)")
+	window := flag.Int("window", 1, "window size multiplier")
+	fullscreen := flag.Bool("fullscreen", false, "start in fullscreen (toggle with Alt+Enter)")
+	noMonsters := flag.Bool("nomonsters", false, "do not spawn monsters")
+	fast := flag.Bool("fast", false, "fast monsters")
+	respawn := flag.Bool("respawn", false, "respawning monsters")
+	noSound := flag.Bool("nosound", false, "disable all audio")
+	noMusic := flag.Bool("nomusic", false, "disable music")
+	soundFont := flag.String("soundfont", "", "SoundFont (.sf2/.sf3/.dls) for MIDI music (default: macOS GM bank or common locations)")
+	run := flag.Bool("run", true, "always run (hold shift to walk)")
+	shot := flag.String("shot", "", "debug: write a screenshot to this file and quit")
+	shotTics := flag.Int("shottics", 70, "debug: tics before -shot is taken")
+	keys := flag.String("keys", "", "debug: scripted keys \"tic:key[+hold],...\"")
+	var nf netFlags
+	flag.BoolVar(&nf.host, "host", false, "host a LAN game")
+	flag.IntVar(&nf.players, "players", 2, "with -host: number of players including you (2-4)")
+	flag.StringVar(&nf.join, "join", "", "join a LAN game at host[:port]")
+	flag.IntVar(&nf.port, "port", netgame.DefaultPort, "with -host: TCP and UDP port")
+	flag.StringVar(&nf.name, "name", "", "player name for net games")
+	flag.BoolVar(&nf.deathmatch, "deathmatch", false, "with -host: deathmatch instead of cooperative")
+	flag.BoolVar(&nf.altdeath, "altdeath", false, "with -host: deathmatch 2.0 (items respawn, weapons are taken)")
+	kubeCfg := flag.String("kube", "", "k8s_doom: pods become monsters; YAML config file, or \"default\"")
+	flag.Parse()
+
+	if err := start(*iwad, *files, *warp, *skill, doom.Options{
+		Scale: *scale, WindowScale: *window, Fullscreen: *fullscreen,
+		NoMonsters: *noMonsters, Fast: *fast, Respawn: *respawn,
+		NoSound: *noSound, NoMusic: *noMusic, SoundFont: *soundFont, AlwaysRun: *run,
+		ShotPath: *shot, ShotTics: *shotTics, Keys: *keys,
+	}, nf, *kubeCfg); err != nil {
+		fmt.Fprintln(os.Stderr, "goom:", err)
+		os.Exit(1)
+	}
+}
+
+type netFlags struct {
+	host, deathmatch, altdeath bool
+	players, port              int
+	join, name                 string
+}
+
+func logf(format string, args ...any) { fmt.Printf("goom: "+format+"\n", args...) }
+
+func start(iwad, files, warp string, skill int, opts doom.Options, nf netFlags, kubeCfg string) error {
+	var err error
+	if kubeCfg != "" {
+		if nf.host || nf.join != "" {
+			return fmt.Errorf("-kube does not work in net games yet")
+		}
+		if kubeCfg == "default" {
+			kubeCfg = ""
+		}
+		cfg, err := kube.Load(kubeCfg)
+		if err != nil {
+			return err
+		}
+		logger := log.New(os.Stderr, "goom: ", 0)
+		logger.Printf("k8s: watching pods (action: %s)", cfg.Action)
+		opts.Extensions = append(opts.Extensions, kube.New(cfg, kube.NewKubectl(cfg), logger))
+	}
+	if opts.Episode, opts.Map, err = parseWarp(warp); err != nil {
+		return fmt.Errorf("invalid -warp %q", warp)
+	}
+	opts.Skill = min(max(skill, 1), 5) - 1
+	if nf.join != "" {
+		// the host decides WADs and settings
+		if err := joinGame(iwad, &opts, nf); err != nil {
+			return err
+		}
+	} else {
+		path, err := findIWAD(iwad)
+		if err != nil {
+			return err
+		}
+		opts.Files = []string{path}
+		for _, f := range strings.Split(files, ",") {
+			if f = strings.TrimSpace(f); f != "" {
+				opts.Files = append(opts.Files, f)
+			}
+		}
+		if nf.host {
+			if err := hostGame(&opts, nf); err != nil {
+				return err
+			}
+		}
+	}
+	g, err := doom.New(opts)
+	if err != nil {
+		return err
+	}
+	defer g.Close()
+	return g.Run()
+}
+
+func hostGame(opts *doom.Options, nf netFlags) error {
+	st := netgame.Settings{Episode: max(opts.Episode, 1), Map: max(opts.Map, 1), Skill: opts.Skill,
+		NoMonsters: opts.NoMonsters, Fast: opts.Fast, Respawn: opts.Respawn}
+	switch {
+	case nf.altdeath:
+		st.Deathmatch = 2
+	case nf.deathmatch:
+		st.Deathmatch = 1
+	}
+	startNow := make(chan struct{}, 1)
+	go func() {
+		if _, err := bufio.NewReader(os.Stdin).ReadString('\n'); err == nil {
+			startNow <- struct{}{}
+		}
+	}()
+	logf("press Enter to start before all players have joined")
+	s, err := netgame.Host(netgame.HostConfig{Port: nf.port, Players: nf.players, Name: nf.name,
+		Files: opts.Files, Settings: st, StartNow: startNow, Log: logf})
+	if err != nil {
+		return err
+	}
+	opts.Net, opts.NetSettings = s, st
+	return nil
+}
+
+func joinGame(iwad string, opts *doom.Options, nf netFlags) error {
+	dirs := []string{"data", "."}
+	if iwad != "" {
+		dirs = append([]string{filepath.Dir(iwad)}, dirs...)
+	}
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		cache = os.TempDir()
+	}
+	s, files, st, err := netgame.Join(netgame.JoinConfig{Addr: nf.join, Name: nf.name, SearchDirs: dirs,
+		CacheDir: filepath.Join(cache, "goom", "wads"), Log: logf})
+	if err != nil {
+		return err
+	}
+	opts.Files, opts.Net, opts.NetSettings = files, s, st
+	return nil
 }

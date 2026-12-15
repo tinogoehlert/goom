@@ -20,6 +20,10 @@ __MACOSX
 *.WAD
 *.wad
 *.gwa
+data/*
+!data/DOOM1.WAD
+!data/DOOM1.LICENSE
+
 
 #temp files
 temp
@@ -33,3 +37,9 @@ audio/misc
 # editor stuff
 .vscode
 .idea
+
+# build output and screenshots
+/goom
+goom[0-9][0-9][0-9].png
+goom
+k8s_doom.yaml

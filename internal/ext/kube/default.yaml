@@ -1,0 +1,76 @@
+# k8s_doom configuration. Every field is optional; this file holds the
+# defaults. Copy it, change what you need and start goom with -kube FILE.
+
+# kubectl does the talking to the cluster, so every auth method kubectl
+# supports works here too.
+kubectl: kubectl
+kubeconfig: ""        # default: $KUBECONFIG or ~/.kube/config
+context: ""           # default: the current context
+
+namespaces: []        # only these namespaces (globs); empty means all
+exclude_namespaces: [kube-system, kube-public, kube-node-lease, local-path-storage]
+selector: ""          # label selector, e.g. app.kubernetes.io/part-of=shop
+
+poll: 2s              # how often the pod list is read
+
+# What happens when a pod's monster dies:
+#   log    - only report it (safe default)
+#   delete - delete the pod, like psDooM kills processes
+action: log
+# grace_period: 0     # seconds for the delete; default is the pod's own
+
+max_monsters: 64
+replace_map_monsters: true   # remove the map's monsters, only pods remain
+show_names: true             # show namespace/pod under the crosshair
+announce: true               # HUD message when a new pod appears
+
+# Which monster a pod becomes. The first rule whose match fits wins; a rule
+# without match catches everything. Match fields (all optional, combined
+# with AND):
+#   namespace, workload, pod   globs; workload is the Deployment,
+#                              StatefulSet, DaemonSet, Job or CronJob name
+#   kind                       owner kind: Deployment, StatefulSet, ...
+#   labels                     map of label globs
+#   phase                      Pending, Running, Succeeded, Failed
+#   status                     container waiting reason, e.g. CrashLoopBackOff,
+#                              or Unschedulable when no node takes the pod
+#   min_cpu, min_memory        sum of requests (limits when no request)
+#   min_restarts               container restarts
+#   min_age                    time since the pod was created, e.g. 60s
+# Monsters: zombieman, shotgunguy, chaingunner, ss, imp, demon, spectre,
+# lostsoul, cacodemon, painelemental, hellknight, baron, revenant, mancubus,
+# arachnotron, archvile, spidermastermind, cyberdemon.
+# Monsters the loaded IWAD lacks (the shareware DOOM1.WAD only has the first
+# episode's) become the strongest available one below them.
+monsters:
+  # broken pods: lost souls, they die fast
+  - match: {status: CrashLoopBackOff}
+    monster: lostsoul
+  - match: {status: ImagePullBackOff}
+    monster: lostsoul
+  # pods stuck before running: half invisible. Every new pod is Pending for
+  # a moment (scheduling, image pull, even a short Unschedulable while the
+  # pod it replaces still holds its resources), so only long waits count;
+  # a fresh pod gets its final monster right away.
+  - match: {phase: Pending, min_age: 45s}
+    monster: spectre
+  # databases and other stateful things are tough
+  - match: {kind: StatefulSet, min_memory: 1Gi}
+    monster: baron
+  - match: {kind: StatefulSet}
+    monster: hellknight
+  # node agents
+  - match: {kind: DaemonSet}
+    monster: chaingunner
+  # the rest by size
+  - match: {min_memory: 2Gi}
+    monster: baron
+  - match: {min_cpu: "1"}
+    monster: cacodemon
+  - match: {min_memory: 512Mi}
+    monster: demon
+  - match: {min_memory: 128Mi}
+    monster: imp
+  - match: {min_cpu: 100m}
+    monster: shotgunguy
+  - monster: zombieman

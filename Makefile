@@ -1,34 +1,24 @@
-.PHONY: all clean tidy test test-run run
+.PHONY: all build run test vet clean
 
-export GO111MODULE=auto
+# go-sdl2's sdl and mix packages both link SDL2; newer macOS linkers warn
+# about the duplicate library. The warning is harmless, silence it.
+ifeq ($(shell uname),Darwin)
+LDFLAGS := -ldflags=-extldflags=-Wl,-no_warn_duplicate_libraries
+endif
 
-FILES = DOOM1.gwa go.mod
-TARGETS = $(FILES) .temp
+all: vet test build
 
-all: $(TARGETS) tidy test
+build:
+	go build $(LDFLAGS) -o goom .
+
+run:
+	go run $(LDFLAGS) . $(ARGS)
+
+test:
+	go test $(LDFLAGS) ./...
+
+vet:
+	go vet ./...
 
 clean:
-	rm -f $(FILES)
-	rm -rf .test .temp
-
-tidy:
-	go mod tidy
-
-test: $(TARGETS)
-	go test -v ./...
-
-.temp:
-	mkdir -p .temp
-
-go.mod:
-	go mod init github.com/tinogoehlert/goom
-	go get -u ./...
-
-DOOM1.gwa: DOOM1.WAD
-	glbsp -v5 DOOM1.WAD
-
-test-run: TEST=-test
-test-run: run
-
-run: $(TARGETS)
-	go run main.go
+	rm -f goom
