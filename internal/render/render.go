@@ -104,7 +104,8 @@ type Renderer struct {
 	transUsed int
 }
 
-// New expects a multiple of 320x200.
+// New takes any width of at least 320*n for a height of 200*n; wider
+// screens see more to the sides.
 func New(width, height int, g *gfx.Data) *Renderer {
 	r := &Renderer{Width: width, Height: height, gfx: g}
 	r.Screen = make([]byte, width*height)
@@ -128,7 +129,7 @@ func New(width, height int, g *gfx.Data) *Renderer {
 	return r
 }
 
-func (r *Renderer) Scale() int { return r.Width / baseWidth }
+func (r *Renderer) Scale() int { return r.Height / 200 }
 
 // SetViewSize takes the status bar height in screen pixels.
 func (r *Renderer) SetViewSize(statusBarHeight int) {
@@ -140,9 +141,10 @@ func (r *Renderer) SetViewSize(statusBarHeight int) {
 	r.centerY = r.viewHeight / 2
 	r.centerXFrac = Int(r.centerX)
 	r.centerYFrac = Int(r.centerY)
-	r.projection = r.centerXFrac
-	r.pspriteScale = Fixed(int64(One) * int64(r.viewWidth) / baseWidth)
-	r.pspriteIScale = Fixed(int64(One) * baseWidth / int64(r.viewWidth))
+	// the focal length of a 4:3 view; wider views only add to the sides
+	r.projection = Int(baseWidth * r.Scale() / 2)
+	r.pspriteScale = Int(r.Scale())
+	r.pspriteIScale = One / Fixed(r.Scale())
 
 	for i := range r.viewHeight {
 		r.ylookup[i] = (i + r.viewY) * r.Width
@@ -157,7 +159,7 @@ func (r *Renderer) SetViewSize(statusBarHeight int) {
 	r.yslope = make([]Fixed, r.viewHeight)
 	for i := range r.viewHeight {
 		dy := Int(i-r.viewHeight/2) + One/2
-		r.yslope[i] = Div(Int(r.viewWidth/2), Abs(dy))
+		r.yslope[i] = Div(r.projection, Abs(dy))
 	}
 	r.distScale = make([]Fixed, r.viewWidth)
 	for i := range r.viewWidth {
@@ -165,11 +167,11 @@ func (r *Renderer) SetViewSize(statusBarHeight int) {
 		r.distScale[i] = Div(One, cosadj)
 	}
 
-	// light scale tables depend on the view width
+	// light scale tables depend on the focal length
 	for i := range lightLevels {
 		startMap := ((lightLevels - 1 - i) * 2) * numColormaps / lightLevels
 		for j := range maxLightScale {
-			level := startMap - j*baseWidth/r.viewWidth/distMap
+			level := startMap - j/r.Scale()/distMap
 			level = max(0, min(level, numColormaps-1))
 			r.scaleLight[i][j] = r.colormaps[level]
 		}
@@ -177,7 +179,7 @@ func (r *Renderer) SetViewSize(statusBarHeight int) {
 }
 
 func (r *Renderer) initTextureMapping() {
-	focal := Div(r.centerXFrac, FineTangent[FineAngles/4+FineAngles/8])
+	focal := Div(r.projection, FineTangent[FineAngles/4+FineAngles/8])
 	for i := range FineAngles / 2 {
 		var t int
 		switch {

@@ -106,9 +106,15 @@ func BenchmarkRenderE1M1(b *testing.B) {
 // angles once indexed past the tangent table.
 func TestRenderGrazingWalls(t *testing.T) {
 	g, w := loadWorld(t, 1)
-	r := New(320, 200, g)
-	r.SetViewSize(32)
-	r.SetLevel(w)
+	for _, width := range []int{320, 560} { // 4:3 and 21:9
+		r := New(width, 200, g)
+		r.SetViewSize(32)
+		r.SetLevel(w)
+		grazeWalls(r, w)
+	}
+}
+
+func grazeWalls(r *Renderer, w *game.World) {
 	for i := range w.Level.Lines {
 		l := &w.Level.Lines[i]
 		base := fixed.PointToAngle2(l.V1.X, l.V1.Y, l.V2.X, l.V2.Y)

@@ -43,8 +43,8 @@ func (r *Renderer) clearPlanes() {
 		r.cachedHeight[i] = 0
 	}
 	angle := r.viewAngle - Ang90
-	r.baseXScale = Div(Cos(angle), r.centerXFrac)
-	r.baseYScale = -Div(Sin(angle), r.centerXFrac)
+	r.baseXScale = Div(Cos(angle), r.projection)
+	r.baseYScale = -Div(Sin(angle), r.projection)
 }
 
 func (r *Renderer) findPlane(height Fixed, picnum, lightLevel int) *visPlane {

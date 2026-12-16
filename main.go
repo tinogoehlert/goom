@@ -59,21 +59,31 @@ func parseWarp(s string) (episode, mapNum int, err error) {
 	return 0, m, err
 }
 
+func parseAspect(s string) [2]int {
+	var a [2]int
+	if _, err := fmt.Sscanf(s, "%d:%d", &a[0], &a[1]); err != nil {
+		fmt.Fprintf(os.Stderr, "goom: bad -aspect %q, using 4:3\n", s)
+		return [2]int{4, 3}
+	}
+	return a
+}
+
 func main() {
 	iwad := flag.String("iwad", "", "IWAD file (default: first of DOOM2.WAD, DOOM.WAD, DOOM1.WAD in ./data or .)")
 	files := flag.String("file", "", "comma separated list of PWAD files")
 	warp := flag.String("warp", "", "start a map directly, e.g. E1M3 or MAP07")
 	skill := flag.Int("skill", 3, "skill level 1-5")
-	scale := flag.Int("scale", 3, "render resolution multiplier (320x200 * scale)")
+	scale := flag.Int("scale", 3, "render resolution multiplier (200 * scale lines)")
 	window := flag.Int("window", 1, "window size multiplier")
 	fullscreen := flag.Bool("fullscreen", false, "start in fullscreen (toggle with Alt+Enter)")
+	aspect := flag.String("aspect", "4:3", "window aspect ratio, e.g. 16:10 or 21:9; fullscreen uses the screen's")
 	noMonsters := flag.Bool("nomonsters", false, "do not spawn monsters")
 	fast := flag.Bool("fast", false, "fast monsters")
 	respawn := flag.Bool("respawn", false, "respawning monsters")
 	noSound := flag.Bool("nosound", false, "disable all audio")
 	noMusic := flag.Bool("nomusic", false, "disable music")
 	soundFont := flag.String("soundfont", "", "SoundFont (.sf2/.sf3/.dls) for MIDI music (default: macOS GM bank or common locations)")
-	run := flag.Bool("run", true, "always run (hold shift to walk)")
+	run := flag.Bool("run", false, "always run (hold shift to walk); see always_run in settings.json")
 	shot := flag.String("shot", "", "debug: write a screenshot to this file and quit")
 	shotTics := flag.Int("shottics", 70, "debug: tics before -shot is taken")
 	keys := flag.String("keys", "", "debug: scripted keys \"tic:key[+hold],...\"")
@@ -89,7 +99,7 @@ func main() {
 	flag.Parse()
 
 	if err := start(*iwad, *files, *warp, *skill, doom.Options{
-		Scale: *scale, WindowScale: *window, Fullscreen: *fullscreen,
+		Scale: *scale, WindowScale: *window, Fullscreen: *fullscreen, Aspect: parseAspect(*aspect),
 		NoMonsters: *noMonsters, Fast: *fast, Respawn: *respawn,
 		NoSound: *noSound, NoMusic: *noMusic, SoundFont: *soundFont, AlwaysRun: *run,
 		ShotPath: *shot, ShotTics: *shotTics, Keys: *keys,

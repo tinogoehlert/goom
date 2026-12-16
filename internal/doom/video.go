@@ -8,23 +8,34 @@ import (
 	"github.com/tinogoehlert/goom/internal/gfx"
 )
 
-// video draws 2D graphics in virtual 320x200 coordinates.
+// video draws 2D graphics in virtual 320x200 coordinates, centered on
+// wider screens.
 type video struct {
 	screen []byte
 	width  int
 	height int
 	scale  int
+	xoff   int // screen pixels left of the 320 wide area
 	gfx    *gfx.Data
 	font   [64]*gfx.Patch // '!' .. '`' from STCFN
 }
 
 func newVideo(screen []byte, width, height int, g *gfx.Data) *video {
-	v := &video{screen: screen, width: width, height: height, scale: width / 320, gfx: g}
+	v := &video{gfx: g}
+	v.setScreen(screen, width, height)
 	for i := range v.font {
 		v.font[i] = g.Patch(fmt.Sprintf("STCFN%03d", i+'!'))
 	}
 	return v
 }
+
+func (v *video) setScreen(screen []byte, width, height int) {
+	v.screen, v.width, v.height = screen, width, height
+	v.scale = height / 200
+	v.xoff = (width - 320*v.scale) / 2
+}
+
+func (v *video) clear() { clear(v.screen) }
 
 func (v *video) patch(x, y int, p *gfx.Patch) { v.patchExt(x, y, p, false, nil) }
 
@@ -41,7 +52,7 @@ func (v *video) patchExt(x, y int, p *gfx.Patch, flip bool, cmap *[256]byte) {
 			src = p.Width - 1 - col
 		}
 		for sx := 0; sx < s; sx++ {
-			dx := (x+col)*s + sx
+			dx := v.xoff + (x+col)*s + sx
 			if dx < 0 || dx >= v.width {
 				continue
 			}
@@ -72,31 +83,20 @@ func (v *video) patchSize(name string) (int, int) {
 	return 0, 0
 }
 
-func (v *video) fill(x, y, w, h int, c byte) {
-	s := v.scale
-	for dy := y * s; dy < (y+h)*s && dy < v.height; dy++ {
-		if dy < 0 {
-			continue
-		}
-		row := v.screen[dy*v.width:]
-		for dx := max(x*s, 0); dx < (x+w)*s && dx < v.width; dx++ {
-			row[dx] = c
-		}
-	}
-}
+func (v *video) flatFill(name string) { v.flatRect(name, 0, 0, v.width, v.height) }
 
-func (v *video) flatFill(name string) {
+// flatRect tiles a 64x64 flat over screen pixels [x0,x1)x[y0,y1).
+func (v *video) flatRect(name string, x0, y0, x1, y1 int) {
 	n := v.gfx.FlatNumFor(name)
 	if n < 0 {
-		v.fill(0, 0, 320, 200, 0)
 		return
 	}
 	flat := v.gfx.Flats[n]
 	s := v.scale
-	for y := 0; y < v.height; y++ {
+	for y := y0; y < y1; y++ {
 		row := v.screen[y*v.width:]
 		fy := (y / s) & 63
-		for x := 0; x < v.width; x++ {
+		for x := x0; x < x1; x++ {
 			row[x] = flat[fy*64+(x/s)&63]
 		}
 	}

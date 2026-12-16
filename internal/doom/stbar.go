@@ -20,6 +20,7 @@ const (
 
 type statusBar struct {
 	v        *video
+	border   string // flat beside the bar on wide screens
 	face     string
 	faceTics int
 	priority int
@@ -34,7 +35,9 @@ type statusBar struct {
 	showMsg bool
 }
 
-func newStatusBar(v *video) *statusBar { return &statusBar{v: v, oldHP: -1, showMsg: true} }
+func newStatusBar(v *video, border string) *statusBar {
+	return &statusBar{v: v, border: border, oldHP: -1, showMsg: true}
+}
 
 func (s *statusBar) painLevel(p *game.Player) int {
 	h := min(max(p.Health, 0), 100)
@@ -159,6 +162,10 @@ func (s *statusBar) drawArms(w *game.World, p *game.Player) {
 func (s *statusBar) draw(w *game.World) {
 	p := w.Player
 	v := s.v
+	if v.xoff > 0 {
+		v.flatRect(s.border, 0, stY*v.scale, v.xoff, v.height)
+		v.flatRect(s.border, v.width-v.xoff, stY*v.scale, v.width, v.height)
+	}
 	v.named(0, stY, "STBAR")
 	if ammo := game.WeaponAmmo(p.ReadyWeapon); ammo != game.AmNoAmmo {
 		s.drawNum(44, 171, p.Ammo[ammo], 3, "STTNUM")

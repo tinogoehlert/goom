@@ -26,12 +26,13 @@ Useful flags:
 | `-file a.wad,b.wad` | additional PWADs |
 | `-warp E1M3` / `-warp MAP07` | start a map directly |
 | `-skill 1..5` | skill level (default 3) |
-| `-scale n` | render resolution 320·n × 200·n (default 3) |
+| `-scale n` | render resolution 200·n lines, 320·n wide at 4:3 (default 3) |
 | `-window n` | window size multiplier |
 | `-fullscreen` | start fullscreen (Alt+Enter toggles) |
+| `-aspect 16:10` | window aspect ratio; fullscreen and resized windows follow the screen (4:3 up to 21:9, wider shows more to the sides) |
 | `-nomonsters`, `-fast`, `-respawn` | the usual gameplay switches |
 | `-nosound`, `-nomusic` | disable audio |
-| `-run=false` | walk by default, hold Shift to run |
+| `-run` | always run, hold Shift to walk (or set `always_run` in the settings) |
 | `-soundfont path` | SoundFont (.sf2/.sf3/.dls) for MIDI music |
 
 ## Controls

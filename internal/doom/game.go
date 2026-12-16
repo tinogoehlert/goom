@@ -17,7 +17,8 @@ import (
 
 type Options struct {
 	Files       []string // IWAD followed by PWADs
-	Scale       int      // render resolution is 320*Scale x 200*Scale
+	Scale       int      // render height is 200*Scale
+	Aspect      [2]int   // window aspect ratio, 0 for 4:3
 	WindowScale int
 	Fullscreen  bool
 	Episode     int
@@ -105,7 +106,13 @@ func New(opts Options) (*Game, error) {
 	}
 	opts.Scale = max(opts.Scale, 1)
 	w, h := 320*opts.Scale, 200*opts.Scale
-	set := loadSettings(settingsPath())
+	if a := opts.Aspect; a[0] > 0 && a[1] > 0 {
+		w = fitWidth(a[0], a[1]) * opts.Scale
+	}
+	set := defaultSettings
+	if opts.ShotPath == "" { // scripted runs use the defaults
+		set = loadSettings(settingsPath())
+	}
 	plat, err := platform.New(platform.Config{Title: "goom", Width: w, Height: h, Scale: opts.WindowScale,
 		Fullscreen: opts.Fullscreen || set.Fullscreen, NoSound: opts.NoSound, NoMusic: opts.NoMusic, SoundFont: opts.SoundFont})
 	if err != nil {
@@ -120,7 +127,7 @@ func New(opts Options) (*Game, error) {
 	gm.r.SetViewSize(32 * gm.r.Scale())
 	gm.v = newVideo(gm.r.Screen, w, h, g)
 	gm.snd = newSounds(plat, arch)
-	gm.stbar = newStatusBar(gm.v)
+	gm.stbar = newStatusBar(gm.v, gm.borderFlat())
 	gm.stbar.showMsg = set.Messages
 	gm.am = newAutomap()
 	gm.menu = newMenu(gm)
@@ -180,6 +187,9 @@ func (g *Game) Run() error {
 				return err
 			}
 			acc -= ticDur
+		}
+		if err := g.fitScreen(); err != nil {
+			return err
 		}
 		g.drawFrame(fixed.Fixed(int64(acc) * int64(fixed.One) / int64(ticDur)))
 	}
@@ -287,6 +297,9 @@ func (g *Game) viewFor(p *game.Player, frac fixed.Fixed) render.View {
 
 func (g *Game) drawFrame(frac fixed.Fixed) {
 	pal := 0
+	if g.state != stateLevel {
+		g.v.clear()
+	}
 	switch g.state {
 	case stateTitle:
 		g.v.named(0, 0, g.titlePages()[g.titlePage])

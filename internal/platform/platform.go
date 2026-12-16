@@ -74,7 +74,7 @@ func New(cfg Config) (*Platform, error) {
 		cfg.Scale = 1
 	}
 	// Doom pixels are not square: 320x200 fills 4:3
-	outW, outH := int32(cfg.Width), int32(cfg.Width*3/4)
+	outW, outH := int32(cfg.Width), int32(cfg.Height*6/5)
 	flags := uint32(sdl.WINDOW_RESIZABLE | sdl.WINDOW_ALLOW_HIGHDPI)
 	if cfg.Fullscreen {
 		flags |= sdl.WINDOW_FULLSCREEN_DESKTOP
@@ -91,13 +91,10 @@ func New(cfg Config) (*Platform, error) {
 		}
 	}
 	sdl.SetHint(sdl.HINT_RENDER_SCALE_QUALITY, "0")
-	ren.SetLogicalSize(outW, outH)
-	tex, err := ren.CreateTexture(sdl.PIXELFORMAT_ABGR8888, sdl.TEXTUREACCESS_STREAMING, int32(cfg.Width), int32(cfg.Height))
-	if err != nil {
-		return nil, fmt.Errorf("create texture: %w", err)
+	p := &Platform{win: win, ren: ren, chunks: map[string]*mix.Chunk{}, noMusic: cfg.NoMusic, sfxVol: 15}
+	if err := p.Resize(cfg.Width, cfg.Height); err != nil {
+		return nil, err
 	}
-	p := &Platform{win: win, ren: ren, tex: tex, w: cfg.Width, h: cfg.Height,
-		rgba: make([]byte, cfg.Width*cfg.Height*4), chunks: map[string]*mix.Chunk{}, noMusic: cfg.NoMusic, sfxVol: 15}
 	p.pads.init()
 	if !cfg.NoSound {
 		if err := mix.OpenAudio(44100, mix.DEFAULT_FORMAT, 2, 1024); err == nil {
@@ -130,6 +127,30 @@ func (p *Platform) Close() {
 	p.ren.Destroy()
 	p.win.Destroy()
 	sdl.Quit()
+}
+
+// Resize changes the size of the frames given to Present.
+func (p *Platform) Resize(w, h int) error {
+	tex, err := p.ren.CreateTexture(sdl.PIXELFORMAT_ABGR8888, sdl.TEXTUREACCESS_STREAMING, int32(w), int32(h))
+	if err != nil {
+		return fmt.Errorf("create texture: %w", err)
+	}
+	if p.tex != nil {
+		p.tex.Destroy()
+	}
+	p.tex, p.w, p.h = tex, w, h
+	p.rgba = make([]byte, w*h*4)
+	p.ren.SetLogicalSize(int32(w), int32(h*6/5)) // Doom pixels are 1.2 times as tall as wide
+	return nil
+}
+
+// OutputSize is the size of the window or screen in pixels.
+func (p *Platform) OutputSize() (int, int) {
+	w, h, err := p.ren.GetOutputSize()
+	if err != nil {
+		return 0, 0
+	}
+	return int(w), int(h)
 }
 
 func (p *Platform) Present(screen []byte, pal *[256][3]byte) {
