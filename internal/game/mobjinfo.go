@@ -294,15 +294,11 @@ var (
 
 func buildMobjInfo() {
 	for _, t := range thingTable {
-		speed := t.speed
-		if speed < One {
-			speed = t.speed // monsters move in whole units per step
-		}
 		mi := &MobjInfo{
 			Name: t.name, DoomEdNum: t.ednum, Spawn: st(t.spawn), See: st(t.see), Pain: st(t.pain),
 			Melee: st(t.melee), Missile: st(t.missile), Death: st(t.death), XDeath: st(t.xdeath), Raise: st(t.raise),
 			Health: t.health, ReactionTime: t.reaction, PainChance: t.painChance, Mass: t.mass, Damage: t.damage,
-			Speed: speed, Radius: Int(t.radius), Height: Int(t.height),
+			Speed: t.speed, Radius: Int(t.radius), Height: Int(t.height),
 			SeeSound: t.seeSound, AttackSound: t.attackSound, PainSound: t.painSound,
 			DeathSound: t.deathSound, ActiveSound: t.activeSound, Flags: t.flags,
 		}

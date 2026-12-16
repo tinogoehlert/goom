@@ -1,6 +1,8 @@
 package doom
 
 import (
+	"strings"
+
 	"github.com/tinogoehlert/goom/internal/game"
 	"github.com/tinogoehlert/goom/internal/platform"
 )
@@ -45,7 +47,8 @@ type menuSystem struct {
 
 	main, episode, skill, options, sound *menuPage
 	load, save                           *menuPage
-	chosenEp                             int
+	episodes                             []episode
+	chosen                               mapRef
 
 	slots    [saveSlots]string // descriptions of the save slots
 	editSlot int               // slot whose description is being typed, -1 none
@@ -68,12 +71,13 @@ func newMenu(g *Game) *menuSystem {
 	}
 
 	m.episode = &menuPage{title: "M_EPISOD", titleX: 54, titleY: 38, x: 48, y: 63, parent: m.main}
-	for i, name := range []string{"M_EPI1", "M_EPI2", "M_EPI3", "M_EPI4"} {
-		if i == 3 && g.mode != game.Retail {
-			break
+	m.episodes = g.episodes()
+	for i, e := range m.episodes {
+		it := menuItem{patch: e.patch, hotkey: e.key, choose: func() { m.chooseEpisode(i) }}
+		if g.gfx.Patch(e.patch) == nil {
+			it.patch, it.label = "", strings.ToUpper(e.name)
 		}
-		ep := i + 1
-		m.episode.items = append(m.episode.items, menuItem{patch: name, hotkey: rune('1' + i), choose: func() { m.chooseEpisode(ep) }})
+		m.episode.items = append(m.episode.items, it)
 	}
 
 	m.skill = &menuPage{title: "M_NEWG", titleX: 96, titleY: 14, x: 48, y: 63, last: 2,
@@ -165,30 +169,33 @@ func (m *menuSystem) chooseNewGame() {
 		m.message("You can't start a new game\nwhile in a network game.\n\npress a key.")
 		return
 	}
-	if m.g.mode == game.Commercial {
-		m.chosenEp = 1
-		m.skill.parent = m.main
-	} else {
+	if len(m.episodes) > 1 {
 		m.skill.parent = m.episode
 		m.setPage(m.episode)
 		return
 	}
+	m.chosen = mapRef{1, 1}
+	if len(m.episodes) == 1 {
+		m.chosen = m.episodes[0].start
+	}
+	m.skill.parent = m.main
 	m.setPage(m.skill)
 }
 
-func (m *menuSystem) chooseEpisode(ep int) {
-	if m.g.mode == game.Shareware && ep > 1 {
+func (m *menuSystem) chooseEpisode(i int) {
+	start := m.episodes[i].start
+	if m.g.mode == game.Shareware && start.ep > 1 {
 		m.message("This is the shareware version.\nGet the full game to play\nthe other episodes.\n\npress a key.")
 		return
 	}
-	m.chosenEp = ep
+	m.chosen = start
 	m.setPage(m.skill)
 }
 
 func (m *menuSystem) chooseSkill(skill int) {
 	start := func() {
 		m.close()
-		m.g.newGame(m.chosenEp, 1, skill)
+		m.g.newGame(m.chosen.ep, m.chosen.m, skill)
 	}
 	if skill == game.SkillNightmare {
 		m.ask("Are you sure? This skill level\nisn't even remotely fair.\n\npress y or n.", start)

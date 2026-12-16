@@ -21,22 +21,27 @@ var parTimes2 = []int{
 
 type levelStats struct {
 	mode                game.GameMode
-	episode, last, next int
+	episode             int
+	hasNext             bool
+	lastPic, lastTitle  string
+	nextPic, nextTitle  string
+	exitPic, enterPic   string // backgrounds, "" for the default
 	kills, totalKills   int
 	items, totalItems   int
 	secret, totalSecret int
 	tics                int
+	par                 int // seconds, -1 for none
 }
 
-func (s *levelStats) par() int {
-	if s.mode == game.Commercial {
-		if s.last >= 1 && s.last <= len(parTimes2) {
-			return parTimes2[s.last-1]
+func defaultPar(mode game.GameMode, ep, m int) int {
+	if mode == game.Commercial {
+		if m >= 1 && m <= len(parTimes2) {
+			return parTimes2[m-1]
 		}
 		return -1
 	}
-	if s.episode >= 1 && s.episode <= 3 && s.last >= 1 && s.last <= 9 {
-		return parTimes[s.episode-1][s.last-1]
+	if ep >= 1 && ep <= 3 && m >= 1 && m <= 9 {
+		return parTimes[ep-1][m-1]
 	}
 	return -1
 }
@@ -118,17 +123,24 @@ func (in *intermission) tick(pressed bool) bool {
 	return false
 }
 
-func (in *intermission) levelName(m int) string {
-	if in.st.mode == game.Commercial {
-		return fmt.Sprintf("CWILV%02d", m-1)
+// levelTitle draws the level name patch, or the name as text.
+func (in *intermission) levelTitle(y int, patch, title string) int {
+	if in.v.gfx.Patch(patch) != nil {
+		return in.centered(y, patch)
 	}
-	return fmt.Sprintf("WILV%d%d", in.st.episode-1, m-1)
+	in.v.textLarge(160-in.v.textWidth(title), y, title)
+	return 16
 }
 
 func (in *intermission) background() {
 	name := "INTERPIC"
 	if in.st.mode != game.Commercial && in.st.episode <= 3 {
 		name = fmt.Sprintf("WIMAP%d", in.st.episode-1)
+	}
+	if in.stage == 2 && in.st.enterPic != "" {
+		name = in.st.enterPic
+	} else if in.st.exitPic != "" {
+		name = in.st.exitPic
 	}
 	if in.v.gfx.Patch(name) != nil {
 		in.v.named(0, 0, name)
@@ -173,13 +185,13 @@ func (in *intermission) time(x, y, secs int) {
 func (in *intermission) draw() {
 	in.background()
 	if in.stage == 2 {
-		if in.st.next > 0 {
+		if in.st.hasNext {
 			h := in.centered(2, "WIENTER")
-			in.centered(2+h*5/4, in.levelName(in.st.next))
+			in.levelTitle(2+h*5/4, in.st.nextPic, in.st.nextTitle)
 		}
 		return
 	}
-	h := in.centered(2, in.levelName(in.st.last))
+	h := in.levelTitle(2, in.st.lastPic, in.st.lastTitle)
 	in.centered(2+h*5/4, "WIF")
 
 	_, nh := in.v.patchSize("WINUM0")
@@ -198,7 +210,7 @@ func (in *intermission) draw() {
 	if in.step >= 3 || in.stage > 0 {
 		in.time(160-16, 168, in.count[3])
 	}
-	if par := in.st.par(); par >= 0 {
+	if par := in.st.par; par >= 0 {
 		in.v.named(160+16, 168, "WIPAR")
 		if in.step >= 3 || in.stage > 0 {
 			in.time(320-16, 168, par)

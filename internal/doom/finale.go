@@ -1,6 +1,8 @@
 package doom
 
 import (
+	"strings"
+
 	"github.com/tinogoehlert/goom/internal/game"
 )
 
@@ -123,6 +125,55 @@ func newFinale(v *video, snd *sounds, mode game.GameMode, episode, mapNum int) *
 	return f
 }
 
+// mapFinale is the story text and end picture UMAPINFO sets for the map
+// just finished, or nil.
+func (g *Game) mapFinale() *finale {
+	mi := g.info()
+	if mi == nil {
+		return nil
+	}
+	lines := mi.InterText
+	if g.secretExit && mi.InterTextSecret != nil {
+		lines = mi.InterTextSecret
+	}
+	if len(lines) == 1 && lines[0] == "clear" {
+		lines = nil
+	}
+	if len(lines) == 0 && !mi.Ends() {
+		return nil
+	}
+	f := &finale{v: g.v, snd: g.snd, mode: g.mode, text: strings.Join(lines, "\n"), endGame: mi.Ends()}
+	f.flat = mi.InterBackdrop
+	if f.flat == "" {
+		f.flat = "SLIME16"
+		if g.mode != game.Commercial {
+			f.flat = episodeFlats[min(max(g.episode, 1), 4)-1]
+		}
+	}
+	switch {
+	case mi.EndPic != "":
+		f.picture = mi.EndPic
+	case mi.EndBunny:
+		f.picture = "PFUB2"
+	case mi.EndCast:
+		f.picture = "BOSSBACK"
+	case mi.EndGame:
+		f.picture = "CREDIT"
+	}
+	music := "victor"
+	if g.mode == game.Commercial {
+		music = "read_m"
+	}
+	if mi.InterMusic != "" {
+		music = strings.TrimPrefix(strings.ToUpper(mi.InterMusic), "D_")
+	}
+	g.snd.playMusic(music, true)
+	if f.text == "" {
+		f.stage = 1 // straight to the picture
+	}
+	return f
+}
+
 const textSpeed = 3
 
 // tick returns true when the finale is over.
@@ -152,7 +203,11 @@ func (f *finale) draw() {
 		f.v.named(0, 0, f.picture)
 		return
 	}
-	f.v.flatFill(f.flat)
+	if f.v.gfx.FlatNumFor(f.flat) >= 0 {
+		f.v.flatFill(f.flat)
+	} else {
+		f.v.named(0, 0, f.flat) // UMAPINFO backdrops may be pictures
+	}
 	n := min(f.count/textSpeed, len(f.text))
 	f.v.text(10, 10, f.text[:n])
 }

@@ -500,6 +500,9 @@ func (w *World) vileChase(actor *Mobj) {
 }
 
 func (w *World) bossDeath(mo *Mobj) {
+	if w.NoBossActions {
+		return
+	}
 	if w.Mode == Commercial {
 		if w.Map != 7 || (mo.Type != MTFatso && mo.Type != MTBaby) {
 			return

@@ -161,80 +161,16 @@ func (d *Data) Patch(name string) *Patch {
 	return p
 }
 
+// loadTextures uses the texture lists of the last WAD that has them, in
+// their order, and adds what earlier WADs define beyond that. This lets
+// PWADs with their own lists, such as SIGIL and SIGIL II, load together.
 func (d *Data) loadTextures() error {
-	pn, err := d.arch.MustLump("PNAMES")
-	if err != nil {
-		return err
-	}
-	n := int(binary.LittleEndian.Uint32(pn))
-	pnames := make([]string, n)
-	for i := range n {
-		pnames[i] = wad.Name8(pn[4+i*8:])
-	}
 	d.TextureNum = map[string]int{}
-	for _, lump := range []string{"TEXTURE1", "TEXTURE2"} {
-		b := d.arch.Lump(lump)
-		if b == nil {
-			continue
-		}
-		count := int(binary.LittleEndian.Uint32(b))
-		for i := range count {
-			off := int(binary.LittleEndian.Uint32(b[4+i*4:]))
-			t := b[off:]
-			tex := &Texture{
-				Name:   wad.Name8(t),
-				Width:  int(binary.LittleEndian.Uint16(t[12:])),
-				Height: int(binary.LittleEndian.Uint16(t[14:])),
-			}
-			np := int(binary.LittleEndian.Uint16(t[20:]))
-			tex.Pixels = make([]byte, tex.Width*tex.Height)
-			opaque := make([]bool, len(tex.Pixels))
-			for j := range np {
-				pb := t[22+j*10:]
-				ox := int(int16(binary.LittleEndian.Uint16(pb)))
-				oy := int(int16(binary.LittleEndian.Uint16(pb[2:])))
-				idx := int(binary.LittleEndian.Uint16(pb[4:]))
-				if idx >= len(pnames) {
-					continue
-				}
-				p := d.Patch(pnames[idx])
-				if p == nil {
-					continue
-				}
-				for x := 0; x < p.Width; x++ {
-					tx := ox + x
-					if tx < 0 || tx >= tex.Width {
-						continue
-					}
-					for _, post := range p.Columns[x] {
-						for k, px := range post.Pixels {
-							ty := oy + post.Top + k
-							if ty < 0 || ty >= tex.Height {
-								continue
-							}
-							tex.Pixels[tx*tex.Height+ty] = px
-							opaque[tx*tex.Height+ty] = true
-						}
-					}
-				}
-			}
-			tex.Posts = make([][]Post, tex.Width)
-			for x := 0; x < tex.Width; x++ {
-				col := x * tex.Height
-				for y := 0; y < tex.Height; {
-					if !opaque[col+y] {
-						y++
-						continue
-					}
-					start := y
-					for y < tex.Height && opaque[col+y] {
-						y++
-					}
-					tex.Posts[x] = append(tex.Posts[x], Post{Top: start, Pixels: tex.Pixels[col+start : col+y]})
-				}
-			}
-			d.TextureNum[tex.Name] = len(d.Textures)
-			d.Textures = append(d.Textures, tex)
+	lists := d.textureLists()
+	for k := len(lists) - 1; k >= 0; k-- {
+		l := lists[k]
+		for _, b := range l.textures {
+			d.addTextures(b, l.pnames, l.file)
 		}
 	}
 	if len(d.Textures) == 0 {
@@ -245,6 +181,118 @@ func (d *Data) loadTextures() error {
 		d.TextureTrans[i] = i
 	}
 	return nil
+}
+
+type textureList struct {
+	file     int
+	pnames   []string
+	textures [][]byte // TEXTURE1, TEXTURE2
+}
+
+// textureLists returns one entry per WAD with texture lumps, in load order.
+func (d *Data) textureLists() []textureList {
+	var lists []textureList
+	for _, l := range d.arch.Lumps {
+		if l.Name != "TEXTURE1" && l.Name != "TEXTURE2" {
+			continue
+		}
+		if len(lists) == 0 || lists[len(lists)-1].file != l.File {
+			lists = append(lists, textureList{file: l.File})
+		}
+		lists[len(lists)-1].textures = append(lists[len(lists)-1].textures, l.Data)
+	}
+	for i := range lists {
+		if pi := d.arch.IndexUpTo("PNAMES", lists[i].file); pi >= 0 {
+			pn := d.arch.Lumps[pi].Data
+			n := int(binary.LittleEndian.Uint32(pn))
+			for k := range n {
+				lists[i].pnames = append(lists[i].pnames, wad.Name8(pn[4+k*8:]))
+			}
+		}
+	}
+	return lists
+}
+
+func (d *Data) addTextures(b []byte, pnames []string, file int) {
+	count := int(binary.LittleEndian.Uint32(b))
+	for i := range count {
+		off := int(binary.LittleEndian.Uint32(b[4+i*4:]))
+		t := b[off:]
+		name := wad.Name8(t)
+		if _, ok := d.TextureNum[name]; ok {
+			continue // a later WAD defines it
+		}
+		tex := &Texture{
+			Name:   name,
+			Width:  int(binary.LittleEndian.Uint16(t[12:])),
+			Height: int(binary.LittleEndian.Uint16(t[14:])),
+		}
+		np := int(binary.LittleEndian.Uint16(t[20:]))
+		tex.Pixels = make([]byte, tex.Width*tex.Height)
+		opaque := make([]bool, len(tex.Pixels))
+		for j := range np {
+			pb := t[22+j*10:]
+			ox := int(int16(binary.LittleEndian.Uint16(pb)))
+			oy := int(int16(binary.LittleEndian.Uint16(pb[2:])))
+			idx := int(binary.LittleEndian.Uint16(pb[4:]))
+			if idx >= len(pnames) {
+				continue
+			}
+			p := d.patchUpTo(pnames[idx], file)
+			if p == nil {
+				continue
+			}
+			for x := 0; x < p.Width; x++ {
+				tx := ox + x
+				if tx < 0 || tx >= tex.Width {
+					continue
+				}
+				for _, post := range p.Columns[x] {
+					for k, px := range post.Pixels {
+						ty := oy + post.Top + k
+						if ty < 0 || ty >= tex.Height {
+							continue
+						}
+						tex.Pixels[tx*tex.Height+ty] = px
+						opaque[tx*tex.Height+ty] = true
+					}
+				}
+			}
+		}
+		tex.Posts = make([][]Post, tex.Width)
+		for x := 0; x < tex.Width; x++ {
+			col := x * tex.Height
+			for y := 0; y < tex.Height; {
+				if !opaque[col+y] {
+					y++
+					continue
+				}
+				start := y
+				for y < tex.Height && opaque[col+y] {
+					y++
+				}
+				tex.Posts[x] = append(tex.Posts[x], Post{Top: start, Pixels: tex.Pixels[col+start : col+y]})
+			}
+		}
+		d.TextureNum[tex.Name] = len(d.Textures)
+		d.Textures = append(d.Textures, tex)
+	}
+}
+
+// patchUpTo is the patch as the given WAD file saw it.
+func (d *Data) patchUpTo(name string, file int) *Patch {
+	i := d.arch.IndexUpTo(name, file)
+	if i < 0 {
+		return nil
+	}
+	if i == d.arch.Index(name) {
+		return d.Patch(name)
+	}
+	p, err := ParsePatch(d.arch.Lumps[i].Data)
+	if err != nil {
+		return nil
+	}
+	return p
 }
 
 // TextureNumFor returns 0 for "-" and -1 if unknown.

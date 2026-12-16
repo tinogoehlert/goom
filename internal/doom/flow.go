@@ -72,64 +72,97 @@ func (g *Game) enterLevel() {
 	g.stbar.msgTics = 0
 	g.keys = map[platform.Key]bool{}
 	g.paused = false
+	g.applyMapInfo(w)
 	g.attachExtensions()
-	g.snd.playMusic(levelMusic(g.mode, g.episode, g.mapNum), true)
+	g.snd.playMusic(g.musicFor(g.episode, g.mapNum), true)
 }
 
-// nextMap returns 0 when the episode ends.
-func (g *Game) nextMap(secret bool) int {
-	m := g.mapNum
+// nextMap returns the zero mapRef when the game or episode ends.
+func (g *Game) nextMap(secret bool) mapRef {
+	if mi := g.info(); mi != nil {
+		if mi.Ends() {
+			return mapRef{}
+		}
+		name := mi.Next
+		if secret && mi.NextSecret != "" {
+			name = mi.NextSecret
+		}
+		if r, ok := g.parseMap(name); ok {
+			return r
+		}
+	}
+	ep, m := g.episode, g.mapNum
 	if g.mode == game.Commercial {
 		switch {
 		case secret && m == 15:
-			return 31
+			return mapRef{1, 31}
 		case secret && m == 31:
-			return 32
+			return mapRef{1, 32}
 		case m == 31 || m == 32:
-			return 16
+			return mapRef{1, 16}
 		case m == 30:
-			return 0
+			return mapRef{}
 		}
-		return m + 1
+		return mapRef{1, m + 1}
 	}
 	switch {
 	case m == 8:
-		return 0
+		return mapRef{}
 	case secret:
-		return 9
+		return mapRef{ep, 9}
 	case m == 9:
-		return [4]int{4, 6, 7, 3}[min(max(g.episode, 1), 4)-1]
+		return mapRef{ep, [4]int{4, 6, 7, 3}[min(max(ep, 1), 4)-1]}
 	}
-	return m + 1
+	return mapRef{ep, m + 1}
 }
 
 func (g *Game) finishLevel() {
 	w := g.world
 	p := g.player
 	next := g.nextMap(w.SecretExit)
-	st := levelStats{mode: g.mode, episode: g.episode, last: g.mapNum, next: next,
-		kills: p.KillCount, totalKills: w.TotalKills, items: p.ItemCount, totalItems: w.TotalItems,
-		secret: p.SecretCount, totalSecret: w.TotalSecrets, tics: w.LevelTime}
+	g.finNext, g.secretExit = next, w.SecretExit
 	g.snd.stopAll()
 	p.PrepareForNextLevel()
 	g.plat.SetMouseGrab(false)
+	if mi := g.info(); mi != nil && mi.NoIntermission {
+		g.afterIntermission()
+		return
+	}
+	st := levelStats{mode: g.mode, episode: g.episode, hasNext: next != mapRef{},
+		kills: p.KillCount, totalKills: w.TotalKills, items: p.ItemCount, totalItems: w.TotalItems,
+		secret: p.SecretCount, totalSecret: w.TotalSecrets, tics: w.LevelTime,
+		par: g.parTime(g.episode, g.mapNum)}
+	st.lastPic, st.lastTitle = g.levelPic(mapRef{g.episode, g.mapNum})
+	st.nextPic, st.nextTitle = g.levelPic(next)
+	if mi := g.info(); mi != nil {
+		st.exitPic = mi.ExitPic
+	}
+	if mi := g.mapInfo.Map(g.mapName(next)); mi != nil && mi.EnterPic != "" {
+		st.enterPic = mi.EnterPic
+	}
 	g.inter = newIntermission(g.v, g.snd, st)
 	g.state = stateIntermission
-	g.finNext = next
 }
 
 func (g *Game) afterIntermission() error {
+	if f := g.mapFinale(); f != nil {
+		g.fin = f
+		g.state = stateFinale
+		return nil
+	}
 	last := g.mapNum
 	needsFinale := false
-	if g.mode == game.Commercial {
+	if mi := g.info(); mi != nil && len(mi.InterText) == 1 && mi.InterText[0] == "clear" {
+		needsFinale = false
+	} else if g.mode == game.Commercial {
 		switch last {
 		case 6, 11, 20, 30:
 			needsFinale = true
 		case 15, 31:
-			needsFinale = g.finNext > 30
+			needsFinale = g.finNext.m > 30
 		}
 	} else {
-		needsFinale = g.finNext == 0
+		needsFinale = g.finNext == mapRef{}
 	}
 	if needsFinale {
 		g.fin = newFinale(g.v, g.snd, g.mode, g.episode, last)
@@ -140,7 +173,7 @@ func (g *Game) afterIntermission() error {
 }
 
 func (g *Game) toNextMap() error {
-	if g.finNext == 0 || !g.mapExists(g.episode, g.finNext) {
+	if !g.mapExists(g.finNext.ep, g.finNext.m) {
 		if g.netGame() {
 			g.leaveNetGame("the game is over")
 			return nil
@@ -148,6 +181,6 @@ func (g *Game) toNextMap() error {
 		g.startTitle()
 		return nil
 	}
-	g.mapNum = g.finNext
+	g.episode, g.mapNum = g.finNext.ep, g.finNext.m
 	return g.loadLevel()
 }

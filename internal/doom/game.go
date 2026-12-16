@@ -9,6 +9,7 @@ import (
 	"github.com/tinogoehlert/goom/internal/fixed"
 	"github.com/tinogoehlert/goom/internal/game"
 	"github.com/tinogoehlert/goom/internal/gfx"
+	"github.com/tinogoehlert/goom/internal/mapinfo"
 	"github.com/tinogoehlert/goom/internal/netgame"
 	"github.com/tinogoehlert/goom/internal/platform"
 	"github.com/tinogoehlert/goom/internal/render"
@@ -63,16 +64,19 @@ type Game struct {
 	am    *automap
 	menu  *menuSystem
 
-	settings settings
-	state    gameState
-	world    *game.World
-	player   *game.Player
-	episode  int
-	mapNum   int
-	skill    int
-	inter    *intermission
-	fin      *finale
-	finNext  int // map to load after a finale, 0 ends the game
+	settings   settings
+	state      gameState
+	world      *game.World
+	player     *game.Player
+	episode    int
+	mapNum     int
+	skill      int
+	inter      *intermission
+	fin        *finale
+	finNext    mapRef // map after the intermission or finale
+	secretExit bool
+	mapInfo    *mapinfo.Info
+	pars       game.Pars
 
 	keys      map[platform.Key]bool
 	mouseDX   int
@@ -130,6 +134,7 @@ func New(opts Options) (*Game, error) {
 	gm.stbar = newStatusBar(gm.v, gm.borderFlat())
 	gm.stbar.showMsg = set.Messages
 	gm.am = newAutomap()
+	gm.loadLumpInfo()
 	gm.menu = newMenu(gm)
 	gm.applyVolume()
 	if opts.Net != nil {
@@ -341,8 +346,4 @@ func (g *Game) drawFrame(frac fixed.Fixed) {
 		g.screenshot(g.opts.ShotPath, pal)
 		g.quit = true
 	}
-}
-
-func (g *Game) levelTitle() string {
-	return game.MapName(g.mode, g.episode, g.mapNum)
 }

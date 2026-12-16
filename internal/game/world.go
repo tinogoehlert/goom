@@ -92,6 +92,10 @@ type World struct {
 	Map       int
 	LevelTime int
 
+	// map info from UMAPINFO, set before the first tick
+	Sky           string // sky texture, "" for the default
+	NoBossActions bool   // boss deaths do nothing
+
 	// Player is the console player, the one whose view is shown.
 	Players    [MaxPlayers]*Player
 	Player     *Player
@@ -224,6 +228,9 @@ func MapName(mode GameMode, episode, mapNum int) string {
 }
 
 func (w *World) SkyTexture() string {
+	if w.Sky != "" {
+		return w.Sky
+	}
 	if w.Mode == Commercial {
 		switch {
 		case w.Map < 12:

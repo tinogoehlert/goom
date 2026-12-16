@@ -65,6 +65,23 @@ on macOS, `~/.config` on Linux). Save games are stored per IWAD in `goom/saves`.
 
 The classic cheat codes (`iddqd`, `idkfa`, `idclip`, `idclev`, `iddt`, …) work.
 
+## PWADs and SIGIL
+
+PWADs are loaded with `-file`. Their `UMAPINFO` (map names, order, music,
+sky, intermission pictures, story texts, episode menu entries, par times) and
+the thing values and par times of `DEHACKED` are used; other DeHackEd sections
+are reported and skipped. Texture lists of several PWADs are merged.
+
+John Romero's SIGIL and SIGIL II add episodes 5 and 6 to DOOM.WAD (1.9 or
+Ultimate):
+
+```bash
+./goom -iwad data/doom.wad -file SIGIL_V1_23.wad,SIGIL_II_V1_0.WAD
+```
+
+`SIGIL_COMPAT_V1_23.wad` replaces episode 3 instead.
+`GOOM_TEST_SIGIL=<folder with the three WADs> make test` checks the map order.
+
 ## Multiplayer (LAN)
 
 Up to four players, cooperative or deathmatch. The host decides the WADs,
@@ -173,6 +190,7 @@ the Makefile passes a linker flag that silences it.
 | `internal/game` | level data and the playsim (35 Hz) |
 | `internal/render` | software renderer |
 | `internal/music` | MUS to MIDI conversion |
+| `internal/mapinfo` | UMAPINFO parser |
 | `internal/ext/kube` | k8s_doom: pods become monsters |
 | `internal/netgame` | LAN multiplayer: lobby, WAD transfer, lockstep over UDP |
 | `internal/platform` | SDL2 window, input and audio |

@@ -41,7 +41,8 @@ func TestScreens(t *testing.T) {
 		png.Encode(f, img)
 		f.Close()
 	}
-	in := newIntermission(v, snd, levelStats{mode: game.Shareware, episode: 1, last: 3, next: 4,
+	in := newIntermission(v, snd, levelStats{mode: game.Shareware, episode: 1, hasNext: true,
+		lastPic: "WILV02", nextPic: "WILV03", par: defaultPar(game.Shareware, 1, 3),
 		kills: 10, totalKills: 20, items: 3, totalItems: 4, secret: 1, totalSecret: 3, tics: 35 * 75})
 	for i := 0; i < 400; i++ {
 		in.tick(false)

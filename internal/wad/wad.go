@@ -12,6 +12,7 @@ import (
 type Lump struct {
 	Name string
 	Data []byte
+	File int // index of the WAD in load order
 }
 
 type Archive struct {
@@ -21,15 +22,15 @@ type Archive struct {
 
 func Open(files ...string) (*Archive, error) {
 	a := &Archive{index: map[string]int{}}
-	for _, f := range files {
-		if err := a.add(f); err != nil {
+	for i, f := range files {
+		if err := a.add(f, i); err != nil {
 			return nil, err
 		}
 	}
 	return a, nil
 }
 
-func (a *Archive) add(file string) error {
+func (a *Archive) add(file string, fileIdx int) error {
 	data, err := os.ReadFile(file)
 	if err != nil {
 		return err
@@ -53,7 +54,7 @@ func (a *Archive) add(file string) error {
 		if pos+size > len(data) {
 			return fmt.Errorf("%s: lump %d out of range", file, i)
 		}
-		l := Lump{Name: name8(e[8:16]), Data: data[pos : pos+size]}
+		l := Lump{Name: name8(e[8:16]), Data: data[pos : pos+size], File: fileIdx}
 		a.index[l.Name] = len(a.Lumps)
 		a.Lumps = append(a.Lumps, l)
 	}
@@ -75,6 +76,18 @@ func Name8(b []byte) string { return name8(b) }
 func indexByte(b []byte, c byte) int {
 	for i, v := range b {
 		if v == c {
+			return i
+		}
+	}
+	return -1
+}
+
+// IndexUpTo returns the last lump with the name loaded no later than the
+// given file, as that file saw it, or -1.
+func (a *Archive) IndexUpTo(name string, file int) int {
+	name = strings.ToUpper(name)
+	for i := len(a.Lumps) - 1; i >= 0; i-- {
+		if l := &a.Lumps[i]; l.File <= file && l.Name == name {
 			return i
 		}
 	}
